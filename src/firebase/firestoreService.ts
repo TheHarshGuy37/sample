@@ -16,6 +16,8 @@ export interface WeddingSettingsData {
   groomName?: string;
   venueName?: string;
   totalBudget?: number;
+  shortlistedVendorIds?: string[];
+  seeded?: boolean;
   updatedAt?: string;
 }
 
@@ -35,14 +37,21 @@ export async function getWeddingSettings(userId: string): Promise<WeddingSetting
   }
 }
 
-export async function saveWeddingSettings(userId: string, data: WeddingSettingsData): Promise<void> {
+export async function saveWeddingSettings(
+  userId: string,
+  data: Partial<WeddingSettingsData> & { activeMuhuratDate: string }
+): Promise<void> {
   const path = `users/${userId}/settings/wedding`;
   try {
     const docRef = doc(db, path);
-    await setDoc(docRef, {
+    const payload: Record<string, unknown> = {
       ...data,
       updatedAt: new Date().toISOString(),
-    }, { merge: true });
+    };
+    if (Array.isArray(data.shortlistedVendorIds)) {
+      payload.shortlistedVendorIds = data.shortlistedVendorIds.slice(0, 100);
+    }
+    await setDoc(docRef, payload, { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -132,6 +141,16 @@ export async function saveGuest(userId: string, guest: RoyalGuest): Promise<void
   }
 }
 
+export async function deleteGuest(userId: string, guestId: string): Promise<void> {
+  const path = `users/${userId}/guests/${guestId}`;
+  try {
+    const docRef = doc(db, 'users', userId, 'guests', guestId);
+    await deleteDoc(docRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 // 4. Events Sync
 export function subscribeEvents(
   userId: string,
@@ -166,5 +185,15 @@ export async function saveEvent(userId: string, event: CeremonialEvent): Promise
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteEvent(userId: string, eventId: string): Promise<void> {
+  const path = `users/${userId}/events/${eventId}`;
+  try {
+    const docRef = doc(db, 'users', userId, 'events', eventId);
+    await deleteDoc(docRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

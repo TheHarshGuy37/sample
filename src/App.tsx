@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ScreenTab, Vendor, VendorPackage, BudgetItem, CeremonialEvent, RoyalGuest } from './types';
 import {
   INITIAL_VENDORS,
@@ -16,12 +16,15 @@ import { CeremonialItineraryView } from './components/CeremonialItineraryView';
 import { GuestRosterView } from './components/GuestRosterView';
 import { SaveTheDateModal } from './components/SaveTheDateModal';
 import { BookingAdvanceModal } from './components/BookingAdvanceModal';
+import { ShortlistDrawer } from './components/ShortlistDrawer';
 import { AuthProvider, useAuth } from './firebase/authContext';
 import {
   subscribeBudgetItems,
   saveBudgetItem,
+  deleteBudgetItem,
   subscribeGuests,
   saveGuest,
+  deleteGuest,
   subscribeEvents,
   saveEvent,
   getWeddingSettings,
@@ -29,86 +32,192 @@ import {
 } from './firebase/firestoreService';
 import { Heart, ShieldCheck, Cloud, LogIn } from 'lucide-react';
 
+const DEFAULT_WEDDING_DATE = '2027-02-14';
+const DEFAULT_TOTAL_BUDGET = 1800000;
+const SHORTLIST_STORAGE_KEY = 'utsava_shortlist_ids_v1';
+
 function WeddingApp() {
   const { currentUser, loginWithGoogle } = useAuth();
   const [currentTab, setCurrentTab] = useState<ScreenTab>('directory');
-  const [activeMuhuratDate, setActiveMuhuratDate] = useState<string>('2026-11-28');
+  const [activeMuhuratDate, setActiveMuhuratDate] = useState<string>(DEFAULT_WEDDING_DATE);
+  const [totalBudget, setTotalBudget] = useState<number>(DEFAULT_TOTAL_BUDGET);
+  const [brideName, setBrideName] = useState<string>('Gayatri');
+  const [groomName, setGroomName] = useState<string>('Devendra');
+  const [venueName, setVenueName] = useState<string>('Sai Priya Beach Resort, Beach Road, Visakhapatnam');
+  const [shortlistedIds, setShortlistedIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(SHORTLIST_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === 'string');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return [];
+  });
+
   const [vendors] = useState<Vendor[]>(INITIAL_VENDORS);
   const [muhuratDates] = useState(AUSPICIOUS_MUHURATS);
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>(INITIAL_BUDGET_ITEMS);
   const [events, setEvents] = useState<CeremonialEvent[]>(INITIAL_EVENTS);
   const [guests, setGuests] = useState<RoyalGuest[]>(INITIAL_GUESTS);
 
-  // Modals state
+  // Guard so deleting the last item never re-seeds defaults
+  const seededRef = useRef<boolean>(false);
+
+  // Modals & Drawers
   const [selectedVendorForModal, setSelectedVendorForModal] = useState<Vendor | null>(null);
   const [bookingModalState, setBookingModalState] = useState<{
     vendor: Vendor;
     selectedPackage?: VendorPackage;
   } | null>(null);
   const [isSaveTheDateOpen, setIsSaveTheDateOpen] = useState(false);
+  const [isShortlistOpen, setIsShortlistOpen] = useState(false);
 
-  // Sync with Firestore when currentUser is available
+  // Persist guest-mode shortlist to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(SHORTLIST_STORAGE_KEY, JSON.stringify(shortlistedIds));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [shortlistedIds]);
+
+  // Sync with Firestore when currentUser signs in
   useEffect(() => {
     if (!currentUser) return;
 
-    // 1. Fetch wedding settings
-    getWeddingSettings(currentUser.uid).then((settings) => {
-      if (settings && settings.activeMuhuratDate) {
-        setActiveMuhuratDate(settings.activeMuhuratDate);
-      } else {
-        saveWeddingSettings(currentUser.uid, {
-          activeMuhuratDate: '2026-11-28',
-          totalBudget: 1800000,
-        });
-      }
-    });
+    let active = true;
+    let unsubBudget: (() => void) | undefined;
+    let unsubGuests: (() => void) | undefined;
+    let unsubEvents: (() => void) | undefined;
 
-    // 2. Subscribe Budget
-    const unsubBudget = subscribeBudgetItems(currentUser.uid, (items) => {
-      if (items.length > 0) {
-        setBudgetItems(items);
-      } else {
-        // Seed initial items for new users in Firestore
-        INITIAL_BUDGET_ITEMS.forEach((item) => {
-          saveBudgetItem(currentUser.uid, item);
-        });
-      }
-    });
+    (async () => {
+      const settings = await getWeddingSettings(currentUser.uid);
+      if (!active) return;
 
-    // 3. Subscribe Guests
-    const unsubGuests = subscribeGuests(currentUser.uid, (loadedGuests) => {
-      if (loadedGuests.length > 0) {
-        setGuests(loadedGuests);
-      } else {
-        INITIAL_GUESTS.forEach((g) => {
-          saveGuest(currentUser.uid, g);
-        });
-      }
-    });
+      const alreadySeeded = Boolean(settings?.seeded);
+      seededRef.current = alreadySeeded;
 
-    // 4. Subscribe Events
-    const unsubEvents = subscribeEvents(currentUser.uid, (loadedEvents) => {
-      if (loadedEvents.length > 0) {
-        setEvents(loadedEvents);
+      if (settings) {
+        if (settings.activeMuhuratDate) setActiveMuhuratDate(settings.activeMuhuratDate);
+        if (typeof settings.totalBudget === 'number' && settings.totalBudget >= 500000) {
+          setTotalBudget(settings.totalBudget);
+        }
+        if (settings.brideName) setBrideName(settings.brideName);
+        if (settings.groomName) setGroomName(settings.groomName);
+        if (settings.venueName) setVenueName(settings.venueName);
+        if (Array.isArray(settings.shortlistedVendorIds)) {
+          setShortlistedIds(settings.shortlistedVendorIds);
+        }
       } else {
-        INITIAL_EVENTS.forEach((ev) => {
-          saveEvent(currentUser.uid, ev);
+        // First-time user: seed settings once and mark seeded=true
+        seededRef.current = true;
+        await saveWeddingSettings(currentUser.uid, {
+          activeMuhuratDate: DEFAULT_WEDDING_DATE,
+          totalBudget: DEFAULT_TOTAL_BUDGET,
+          shortlistedVendorIds: shortlistedIds,
+          seeded: true,
         });
+        await Promise.all([
+          ...INITIAL_BUDGET_ITEMS.map((item) => saveBudgetItem(currentUser.uid, item)),
+          ...INITIAL_GUESTS.map((g) => saveGuest(currentUser.uid, g)),
+          ...INITIAL_EVENTS.map((ev) => saveEvent(currentUser.uid, ev)),
+        ]);
       }
-    });
+
+      if (!active) return;
+
+      unsubBudget = subscribeBudgetItems(currentUser.uid, (items) => {
+        if (items.length > 0 || seededRef.current) {
+          setBudgetItems(items);
+        }
+      });
+
+      unsubGuests = subscribeGuests(currentUser.uid, (loadedGuests) => {
+        if (loadedGuests.length > 0 || seededRef.current) {
+          setGuests(loadedGuests);
+        }
+      });
+
+      unsubEvents = subscribeEvents(currentUser.uid, (loadedEvents) => {
+        if (loadedEvents.length > 0) {
+          setEvents(loadedEvents);
+        } else if (!seededRef.current) {
+          setEvents(INITIAL_EVENTS);
+        }
+      });
+    })();
 
     return () => {
-      unsubBudget();
-      unsubGuests();
-      unsubEvents();
+      active = false;
+      if (unsubBudget) unsubBudget();
+      if (unsubGuests) unsubGuests();
+      if (unsubEvents) unsubEvents();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
 
-  // Handle active date change
+  // Wedding settings actions
   const handleSetActiveDate = (newDate: string) => {
     setActiveMuhuratDate(newDate);
     if (currentUser) {
       saveWeddingSettings(currentUser.uid, { activeMuhuratDate: newDate });
+    }
+  };
+
+  const handleChangeTotalBudget = (newBudget: number) => {
+    setTotalBudget(newBudget);
+    if (currentUser) {
+      saveWeddingSettings(currentUser.uid, {
+        activeMuhuratDate,
+        totalBudget: newBudget,
+      });
+    }
+  };
+
+  const handleSaveInvitationDetails = (details: {
+    brideName: string;
+    groomName: string;
+    venueName: string;
+  }) => {
+    setBrideName(details.brideName);
+    setGroomName(details.groomName);
+    setVenueName(details.venueName);
+    if (currentUser) {
+      saveWeddingSettings(currentUser.uid, {
+        activeMuhuratDate,
+        brideName: details.brideName,
+        groomName: details.groomName,
+        venueName: details.venueName,
+      });
+    }
+  };
+
+  // Shortlist Actions
+  const handleToggleShortlist = (vendorId: string) => {
+    setShortlistedIds((prev) => {
+      const next = prev.includes(vendorId)
+        ? prev.filter((id) => id !== vendorId)
+        : [...prev, vendorId];
+      if (currentUser) {
+        saveWeddingSettings(currentUser.uid, {
+          activeMuhuratDate,
+          shortlistedVendorIds: next,
+        });
+      }
+      return next;
+    });
+  };
+
+  const handleClearShortlist = () => {
+    setShortlistedIds([]);
+    if (currentUser) {
+      saveWeddingSettings(currentUser.uid, {
+        activeMuhuratDate,
+        shortlistedVendorIds: [],
+      });
     }
   };
 
@@ -119,9 +228,22 @@ function WeddingApp() {
       id: `b-${Date.now()}`,
     };
     setBudgetItems((prev) => [itemWithId, ...prev]);
-
     if (currentUser) {
       saveBudgetItem(currentUser.uid, itemWithId);
+    }
+  };
+
+  const handleUpdateBudgetItem = (updated: BudgetItem) => {
+    setBudgetItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    if (currentUser) {
+      saveBudgetItem(currentUser.uid, updated);
+    }
+  };
+
+  const handleDeleteBudgetItem = (itemId: string) => {
+    setBudgetItems((prev) => prev.filter((item) => item.id !== itemId));
+    if (currentUser) {
+      deleteBudgetItem(currentUser.uid, itemId);
     }
   };
 
@@ -129,11 +251,11 @@ function WeddingApp() {
     setBudgetItems((prev) =>
       prev.map((item) => {
         if (item.id === itemId) {
-          const newAdvance = item.advancePaid + additionalAmount;
+          const newAdvance = Math.min(item.advancePaid + additionalAmount, item.allocatedAmount);
           const isCleared = newAdvance >= item.allocatedAmount;
           const updated: BudgetItem = {
             ...item,
-            advancePaid: Math.min(newAdvance, item.allocatedAmount),
+            advancePaid: newAdvance,
             status: isCleared ? 'Fully Paid' : 'Advance Paid',
           };
           if (currentUser) {
@@ -153,12 +275,9 @@ function WeddingApp() {
         if (evt.id === eventId) {
           const updatedEvent: CeremonialEvent = {
             ...evt,
-            checklist: evt.checklist.map((item) => {
-              if (item.id === checklistId) {
-                return { ...item, completed: !item.completed };
-              }
-              return item;
-            }),
+            checklist: evt.checklist.map((item) =>
+              item.id === checklistId ? { ...item, completed: !item.completed } : item
+            ),
           };
           if (currentUser) {
             saveEvent(currentUser.uid, updatedEvent);
@@ -176,10 +295,25 @@ function WeddingApp() {
         if (evt.id === eventId) {
           const updatedEvent: CeremonialEvent = {
             ...evt,
-            checklist: [
-              ...evt.checklist,
-              { id: `c-${Date.now()}`, task, completed: false },
-            ],
+            checklist: [...evt.checklist, { id: `c-${Date.now()}`, task, completed: false }],
+          };
+          if (currentUser) {
+            saveEvent(currentUser.uid, updatedEvent);
+          }
+          return updatedEvent;
+        }
+        return evt;
+      })
+    );
+  };
+
+  const handleDeleteChecklistItem = (eventId: string, checklistId: string) => {
+    setEvents((prev) =>
+      prev.map((evt) => {
+        if (evt.id === eventId) {
+          const updatedEvent: CeremonialEvent = {
+            ...evt,
+            checklist: evt.checklist.filter((item) => item.id !== checklistId),
           };
           if (currentUser) {
             saveEvent(currentUser.uid, updatedEvent);
@@ -198,9 +332,22 @@ function WeddingApp() {
       id: `g-${Date.now()}`,
     };
     setGuests((prev) => [guestWithId, ...prev]);
-
     if (currentUser) {
       saveGuest(currentUser.uid, guestWithId);
+    }
+  };
+
+  const handleUpdateGuest = (updated: RoyalGuest) => {
+    setGuests((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
+    if (currentUser) {
+      saveGuest(currentUser.uid, updated);
+    }
+  };
+
+  const handleDeleteGuest = (guestId: string) => {
+    setGuests((prev) => prev.filter((g) => g.id !== guestId));
+    if (currentUser) {
+      deleteGuest(currentUser.uid, guestId);
     }
   };
 
@@ -234,9 +381,10 @@ function WeddingApp() {
     );
   };
 
+  const shortlistedVendors = vendors.filter((v) => shortlistedIds.includes(v.id));
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#0F172A]">
-      
       {/* Top Bar Navigation */}
       <Navbar
         currentTab={currentTab}
@@ -245,14 +393,14 @@ function WeddingApp() {
         activeMuhuratDate={activeMuhuratDate}
       />
 
-      {/* Cloud Sync Status Banner for Unauthenticated Users */}
+      {/* Cloud Sync Banner for Signed-Out Users */}
       {!currentUser && (
         <div className="bg-[#FFF1F2] border-b border-[#FFE4E6] px-4 py-2.5">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-[#5b4041]">
               <Cloud className="w-4 h-4 text-[#b90538] shrink-0" />
               <span>
-                <strong>Plan your wedding online:</strong> Sign in with your Google account to automatically save your budget, guest list, and checklist to Firebase Cloud.
+                <strong>Plan your wedding online:</strong> Sign in with Google to save your budget, shortlist, guest list, and checklist across devices.
               </span>
             </div>
             <button
@@ -272,6 +420,10 @@ function WeddingApp() {
           <DirectoryView
             vendors={vendors}
             activeMuhuratDate={activeMuhuratDate}
+            shortlistedIds={shortlistedIds}
+            onToggleShortlist={handleToggleShortlist}
+            onOpenShortlistDrawer={() => setIsShortlistOpen(true)}
+            onChangeDate={handleSetActiveDate}
             onSelectVendor={(v: Vendor) => setSelectedVendorForModal(v)}
             onRequestBooking={(v: Vendor, pkg?: VendorPackage) =>
               setBookingModalState({ vendor: v, selectedPackage: pkg })
@@ -294,8 +446,11 @@ function WeddingApp() {
         {currentTab === 'budget' && (
           <BudgetTrackerView
             budgetItems={budgetItems}
-            totalCapBudget={1800000} // Realistic ₹18 Lakhs
+            totalCapBudget={totalBudget}
+            onChangeTotalBudget={handleChangeTotalBudget}
             onAddItem={handleAddBudgetItem}
+            onUpdateItem={handleUpdateBudgetItem}
+            onDeleteItem={handleDeleteBudgetItem}
             onRecordPayment={handleRecordPayment}
           />
         )}
@@ -305,6 +460,7 @@ function WeddingApp() {
             events={events}
             onToggleChecklistItem={handleToggleChecklist}
             onAddChecklistItem={handleAddChecklistItem}
+            onDeleteChecklistItem={handleDeleteChecklistItem}
           />
         )}
 
@@ -312,21 +468,36 @@ function WeddingApp() {
           <GuestRosterView
             guests={guests}
             onAddGuest={handleAddGuest}
+            onUpdateGuest={handleUpdateGuest}
+            onDeleteGuest={handleDeleteGuest}
             onToggleHamper={handleToggleHamper}
             onUpdateRsvp={handleUpdateGuestRsvp}
           />
         )}
       </main>
 
-      {/* Modals */}
+      {/* Modals & Drawers */}
       <VendorDetailModal
         vendor={selectedVendorForModal}
         activeMuhuratDate={activeMuhuratDate}
+        isShortlisted={selectedVendorForModal ? shortlistedIds.includes(selectedVendorForModal.id) : false}
+        onToggleShortlist={handleToggleShortlist}
         onClose={() => setSelectedVendorForModal(null)}
         onRequestBooking={(v, pkg) => {
           setSelectedVendorForModal(null);
           setBookingModalState({ vendor: v, selectedPackage: pkg });
         }}
+      />
+
+      <ShortlistDrawer
+        isOpen={isShortlistOpen}
+        onClose={() => setIsShortlistOpen(false)}
+        shortlistedVendors={shortlistedVendors}
+        totalBudget={totalBudget}
+        onRemove={handleToggleShortlist}
+        onClearAll={handleClearShortlist}
+        onSelectVendor={(v) => setSelectedVendorForModal(v)}
+        onRequestBooking={(v, pkg) => setBookingModalState({ vendor: v, selectedPackage: pkg })}
       />
 
       <BookingAdvanceModal
@@ -344,6 +515,10 @@ function WeddingApp() {
         isOpen={isSaveTheDateOpen}
         onClose={() => setIsSaveTheDateOpen(false)}
         activeMuhuratDate={activeMuhuratDate}
+        initialBrideName={brideName}
+        initialGroomName={groomName}
+        initialVenueName={venueName}
+        onSaveDetails={handleSaveInvitationDetails}
       />
 
       {/* Footer */}
@@ -355,9 +530,7 @@ function WeddingApp() {
                 <Heart className="w-4 h-4 fill-white text-white" />
               </div>
               <div>
-                <span className="font-playfair text-xl font-bold tracking-tight block">
-                  UTSAVA
-                </span>
+                <span className="font-playfair text-xl font-bold tracking-tight block">UTSAVA</span>
                 <span className="text-[10px] tracking-wider uppercase text-slate-400 block">
                   Indian Wedding Planning Made Simple
                 </span>
@@ -384,9 +557,7 @@ function WeddingApp() {
           </div>
 
           <div className="pt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
-            <p>
-              © 2026–2027 Utsava. Connected to Firebase Cloud Firestore for real-time synchronization.
-            </p>
+            <p>© 2026–2027 Utsava. Connected to Firebase Cloud Firestore for real-time synchronization.</p>
             <div className="flex items-center gap-1.5 text-slate-400">
               <ShieldCheck className="w-4 h-4 text-[#10B981]" />
               <span>Firebase Auth &amp; Cloud Firestore Security Enabled</span>
@@ -394,7 +565,6 @@ function WeddingApp() {
           </div>
         </div>
       </footer>
-
     </div>
   );
 }

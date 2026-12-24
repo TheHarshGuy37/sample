@@ -22,7 +22,13 @@
         "brideName": { "type": "string", "maxLength": 128 },
         "groomName": { "type": "string", "maxLength": 128 },
         "venueName": { "type": "string", "maxLength": 256 },
-        "totalBudget": { "type": "number" },
+        "totalBudget": { "type": "number", "minimum": 500000, "maximum": 50000000 },
+        "shortlistedVendorIds": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 64 },
+          "maxItems": 100
+        },
+        "seeded": { "type": "boolean" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["activeMuhuratDate"]

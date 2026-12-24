@@ -1,10 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { RoyalGuest } from '../types';
-import { Users, Plus, Gift, Search, Car } from 'lucide-react';
+import { Plus, Gift, Search, Car, Pencil, Trash2 } from 'lucide-react';
 
 interface GuestRosterViewProps {
   guests: RoyalGuest[];
   onAddGuest: (guest: Omit<RoyalGuest, 'id'>) => void;
+  onUpdateGuest: (guest: RoyalGuest) => void;
+  onDeleteGuest: (guestId: string) => void;
   onToggleHamper: (guestId: string) => void;
   onUpdateRsvp: (guestId: string, status: RoyalGuest['rsvpStatus']) => void;
 }
@@ -12,44 +14,48 @@ interface GuestRosterViewProps {
 export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
   guests,
   onAddGuest,
+  onUpdateGuest,
+  onDeleteGuest,
   onToggleHamper,
   onUpdateRsvp,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTier, setFilterTier] = useState<string>('All');
   const [filterRsvp, setFilterRsvp] = useState<string>('All');
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingGuest, setEditingGuest] = useState<RoyalGuest | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Form states
-  const [newName, setNewName] = useState('');
-  const [newFamilySide, setNewFamilySide] = useState<RoyalGuest['familySide']>("Bride's Side");
-  const [newPartySize, setNewPartySize] = useState('2');
-  const [newSuite, setNewSuite] = useState('');
-  const [newDiet, setNewDiet] = useState<RoyalGuest['dietaryPreference']>('Vegetarian');
-  const [newConcierge, setNewConcierge] = useState<RoyalGuest['airportConcierge']>('Coming on Own');
-  const [newContact, setNewContact] = useState('');
+  const [formName, setFormName] = useState('');
+  const [formFamilySide, setFormFamilySide] = useState<RoyalGuest['familySide']>("Bride's Side");
+  const [formPartySize, setFormPartySize] = useState('2');
+  const [formSuite, setFormSuite] = useState('');
+  const [formDiet, setFormDiet] = useState<RoyalGuest['dietaryPreference']>('Vegetarian');
+  const [formConcierge, setFormConcierge] = useState<RoyalGuest['airportConcierge']>('Coming on Own');
+  const [formContact, setFormContact] = useState('');
 
-  // Stats
-  const totalHeadcount = useMemo(() => {
-    return guests.reduce((sum, g) => sum + g.partySize, 0);
-  }, [guests]);
-
-  const confirmedCount = useMemo(() => {
-    return guests.filter((g) => g.rsvpStatus === 'Confirmed').reduce((sum, g) => sum + g.partySize, 0);
-  }, [guests]);
-
-  const awaitingCount = useMemo(() => {
-    return guests.filter((g) => g.rsvpStatus === 'Pending').reduce((sum, g) => sum + g.partySize, 0);
-  }, [guests]);
-
-  const hampersDeliveredCount = useMemo(() => {
-    return guests.filter((g) => g.welcomeHamperDelivered).length;
-  }, [guests]);
+  const totalHeadcount = useMemo(() => guests.reduce((sum, g) => sum + g.partySize, 0), [guests]);
+  const confirmedCount = useMemo(
+    () => guests.filter((g) => g.rsvpStatus === 'Confirmed').reduce((sum, g) => sum + g.partySize, 0),
+    [guests]
+  );
+  const awaitingCount = useMemo(
+    () => guests.filter((g) => g.rsvpStatus === 'Pending').reduce((sum, g) => sum + g.partySize, 0),
+    [guests]
+  );
+  const hampersDeliveredCount = useMemo(
+    () => guests.filter((g) => g.welcomeHamperDelivered).length,
+    [guests]
+  );
 
   const filteredGuests = guests.filter((g) => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      const match = g.name.toLowerCase().includes(q) || g.suiteAssigned.toLowerCase().includes(q) || g.contact.includes(q);
+      const match =
+        g.name.toLowerCase().includes(q) ||
+        g.suiteAssigned.toLowerCase().includes(q) ||
+        g.contact.includes(q);
       if (!match) return false;
     }
     if (filterTier !== 'All' && g.familySide !== filterTier) return false;
@@ -57,31 +63,65 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
     return true;
   });
 
-  const handleCreateGuest = (e: React.FormEvent) => {
+  const openAddModal = () => {
+    setEditingGuest(null);
+    setFormName('');
+    setFormFamilySide("Bride's Side");
+    setFormPartySize('2');
+    setFormSuite('');
+    setFormDiet('Vegetarian');
+    setFormConcierge('Coming on Own');
+    setFormContact('');
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (guest: RoyalGuest) => {
+    setEditingGuest(guest);
+    setFormName(guest.name);
+    setFormFamilySide(guest.familySide);
+    setFormPartySize(String(guest.partySize));
+    setFormSuite(guest.suiteAssigned);
+    setFormDiet(guest.dietaryPreference);
+    setFormConcierge(guest.airportConcierge);
+    setFormContact(guest.contact);
+    setIsModalOpen(true);
+  };
+
+  const handleSaveGuest = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!formName.trim()) return;
 
-    onAddGuest({
-      name: newName.trim(),
-      familySide: newFamilySide,
-      partySize: parseInt(newPartySize) || 1,
-      suiteAssigned: newSuite.trim() || 'Room to be assigned',
-      rsvpStatus: 'Confirmed',
-      dietaryPreference: newDiet,
-      airportConcierge: newConcierge,
-      welcomeHamperDelivered: false,
-      contact: newContact.trim() || '+91 98000 00000',
-    });
+    if (editingGuest) {
+      onUpdateGuest({
+        ...editingGuest,
+        name: formName.trim(),
+        familySide: formFamilySide,
+        partySize: Math.max(1, parseInt(formPartySize) || 1),
+        suiteAssigned: formSuite.trim() || 'Room to be assigned',
+        dietaryPreference: formDiet,
+        airportConcierge: formConcierge,
+        contact: formContact.trim() || '+91 98000 00000',
+      });
+    } else {
+      onAddGuest({
+        name: formName.trim(),
+        familySide: formFamilySide,
+        partySize: Math.max(1, parseInt(formPartySize) || 1),
+        suiteAssigned: formSuite.trim() || 'Room to be assigned',
+        rsvpStatus: 'Confirmed',
+        dietaryPreference: formDiet,
+        airportConcierge: formConcierge,
+        welcomeHamperDelivered: false,
+        contact: formContact.trim() || '+91 98000 00000',
+      });
+    }
 
-    setIsAddModalOpen(false);
-    setNewName('');
-    setNewSuite('');
-    setNewContact('');
+    setIsModalOpen(false);
+    setEditingGuest(null);
   };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#E2E8F0]">
         <div>
@@ -89,12 +129,12 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
             Wedding Guest List &amp; Room Allocations
           </h1>
           <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-            Manage your guest count, confirmed attendance, room stays, food choices, and welcome gift boxes.
+            Add, edit, or remove families, track room stays, food choices, and sweet hamper deliveries.
           </p>
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={openAddModal}
           className="px-4 py-2 bg-[#b90538] hover:bg-[#92002a] text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -109,7 +149,7 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
           <div className="font-sans text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums mt-0.5">
             {totalHeadcount} Guests
           </div>
-          <span className="text-xs text-slate-500">{guests.length} invitation cards sent</span>
+          <span className="text-xs text-slate-500">{guests.length} invitation entries</span>
         </div>
 
         <div className="p-4 bg-[#ECFDF5] rounded-2xl border border-emerald-200">
@@ -139,8 +179,6 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
 
       {/* Table Card */}
       <div className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm overflow-hidden">
-        
-        {/* Search & Filter Header */}
         <div className="p-4 border-b border-[#F1F5F9] flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
           <div className="relative w-full md:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -160,8 +198,8 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
               className="px-3 py-1.5 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl text-xs font-medium text-[#0F172A] focus:outline-none"
             >
               <option value="All">All Groups</option>
-              <option value="Bride's Side">Bride's Side</option>
-              <option value="Groom's Side">Groom's Side</option>
+              <option value="Bride's Side">Bride&apos;s Side</option>
+              <option value="Groom's Side">Groom&apos;s Side</option>
               <option value="Close Family">Close Family</option>
               <option value="Friends & Colleagues">Friends &amp; Colleagues</option>
               <option value="Outstation Guests">Outstation Guests</option>
@@ -180,7 +218,6 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
           </div>
         </div>
 
-        {/* Guest Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
@@ -189,94 +226,156 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
                 <th className="py-3 px-3 font-semibold">Side / Group</th>
                 <th className="py-3 px-3 font-semibold">Count</th>
                 <th className="py-3 px-3 font-semibold">Stay / Room</th>
-                <th className="py-3 px-3 font-semibold">Food Preference</th>
-                <th className="py-3 px-3 font-semibold">Travel Pickup</th>
+                <th className="py-3 px-3 font-semibold">Food</th>
+                <th className="py-3 px-3 font-semibold">Pickup</th>
                 <th className="py-3 px-3 font-semibold">Attendance</th>
-                <th className="py-3 px-4 font-semibold text-center">Sweet Hamper</th>
+                <th className="py-3 px-3 font-semibold text-center">Hamper</th>
+                <th className="py-3 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
-              {filteredGuests.map((guest) => (
-                <tr key={guest.id} className="hover:bg-[#FAF9F6] transition-colors">
-                  <td className="py-3.5 px-4">
-                    <strong className="text-xs font-semibold text-[#0F172A] block">{guest.name}</strong>
-                    <span className="text-[11px] text-slate-500 block">{guest.contact}</span>
-                  </td>
-                  <td className="py-3.5 px-3 font-medium text-slate-700">
-                    {guest.familySide}
-                  </td>
-                  <td className="py-3.5 px-3 font-bold text-[#0F172A] tabular-nums">
-                    {guest.partySize} {guest.partySize === 1 ? 'person' : 'people'}
-                  </td>
-                  <td className="py-3.5 px-3 text-[#b90538] font-medium">
-                    {guest.suiteAssigned}
-                  </td>
-                  <td className="py-3.5 px-3 text-slate-600">
-                    <span className="px-2 py-0.5 bg-[#FAF9F6] border border-[#E2E8F0] rounded-md text-[11px] font-medium">
-                      {guest.dietaryPreference}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-3 text-slate-600">
-                    <div className="flex items-center gap-1">
-                      <Car className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{guest.airportConcierge}</span>
-                    </div>
-                  </td>
-                  <td className="py-3.5 px-3">
-                    <select
-                      value={guest.rsvpStatus}
-                      onChange={(e) => onUpdateRsvp(guest.id, e.target.value as any)}
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border-0 cursor-pointer ${
-                        guest.rsvpStatus === 'Confirmed'
-                          ? 'bg-[#ECFDF5] text-[#047857]'
-                          : guest.rsvpStatus === 'Pending'
-                          ? 'bg-[#FEF3C7] text-[#B45309]'
-                          : 'bg-[#FFF1F2] text-[#b90538]'
-                      }`}
-                    >
-                      <option value="Confirmed">Confirmed</option>
-                      <option value="Pending">Pending</option>
-                      <option value="Cannot Attend">Cannot Attend</option>
-                    </select>
-                  </td>
-                  <td className="py-3.5 px-4 text-center">
-                    <button
-                      onClick={() => onToggleHamper(guest.id)}
-                      className={`p-1.5 rounded-lg border transition-colors ${
-                        guest.welcomeHamperDelivered
-                          ? 'bg-[#ECFDF5] border-[#10B981]/40 text-[#047857]'
-                          : 'bg-[#FAF9F6] border-[#E2E8F0] text-slate-400 hover:text-slate-600'
-                      }`}
-                      title="Click to toggle sweet hamper delivery"
-                    >
-                      <Gift className="w-3.5 h-3.5" />
-                    </button>
+              {filteredGuests.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-10 text-center text-xs text-slate-500">
+                    No guests found. Click &quot;Add Guest / Family&quot; to build your list.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredGuests.map((guest) => {
+                  const isConfirmingDelete = confirmDeleteId === guest.id;
+                  return (
+                    <tr key={guest.id} className="hover:bg-[#FAF9F6] transition-colors">
+                      <td className="py-3.5 px-4">
+                        <strong className="text-xs font-semibold text-[#0F172A] block">{guest.name}</strong>
+                        <span className="text-[11px] text-slate-500 block">{guest.contact}</span>
+                      </td>
+                      <td className="py-3.5 px-3 font-medium text-slate-700">{guest.familySide}</td>
+                      <td className="py-3.5 px-3 font-bold text-[#0F172A] tabular-nums whitespace-nowrap">
+                        {guest.partySize} {guest.partySize === 1 ? 'person' : 'people'}
+                      </td>
+                      <td className="py-3.5 px-3 text-[#b90538] font-medium">{guest.suiteAssigned}</td>
+                      <td className="py-3.5 px-3 text-slate-600">
+                        <span className="px-2 py-0.5 bg-[#FAF9F6] border border-[#E2E8F0] rounded-md text-[11px] font-medium whitespace-nowrap">
+                          {guest.dietaryPreference}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-3 text-slate-600 whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          <Car className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{guest.airportConcierge}</span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <select
+                          value={guest.rsvpStatus}
+                          onChange={(e) => onUpdateRsvp(guest.id, e.target.value as RoyalGuest['rsvpStatus'])}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border-0 cursor-pointer ${
+                            guest.rsvpStatus === 'Confirmed'
+                              ? 'bg-[#ECFDF5] text-[#047857]'
+                              : guest.rsvpStatus === 'Pending'
+                              ? 'bg-[#FEF3C7] text-[#B45309]'
+                              : 'bg-[#FFF1F2] text-[#b90538]'
+                          }`}
+                        >
+                          <option value="Confirmed">Confirmed</option>
+                          <option value="Pending">Pending</option>
+                          <option value="Cannot Attend">Cannot Attend</option>
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-3 text-center">
+                        <button
+                          onClick={() => onToggleHamper(guest.id)}
+                          className={`p-1.5 rounded-lg border transition-colors ${
+                            guest.welcomeHamperDelivered
+                              ? 'bg-[#ECFDF5] border-[#10B981]/40 text-[#047857]'
+                              : 'bg-[#FAF9F6] border-[#E2E8F0] text-slate-400 hover:text-slate-600'
+                          }`}
+                          title="Click to toggle sweet hamper delivery"
+                        >
+                          <Gift className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(guest)}
+                            title="Edit guest"
+                            aria-label={`Edit ${guest.name}`}
+                            className="p-1.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-slate-100 text-slate-600 transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+
+                          {isConfirmingDelete ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteGuest(guest.id);
+                                  setConfirmDeleteId(null);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-[#b90538] text-white text-[10px] font-bold"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-semibold"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(guest.id)}
+                              title="Remove guest"
+                              aria-label={`Remove ${guest.name}`}
+                              className="p-1.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-500 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
-
       </div>
 
-      {/* Add Guest Modal */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#0F172A]/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-[#E2E8F0] p-6 max-w-lg w-full shadow-2xl space-y-4 animate-fadeIn">
+      {/* Add / Edit Guest Modal */}
+      {isModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0F172A]/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setIsModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl border border-[#E2E8F0] p-6 max-w-lg w-full shadow-2xl space-y-4 animate-fadeIn"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#b90538]">Guest Entry</span>
-              <h3 className="font-playfair text-xl font-bold text-[#0F172A] mt-0.5">Add Family / Guest</h3>
+              <span className="text-xs font-bold uppercase tracking-wider text-[#b90538]">
+                {editingGuest ? 'Edit Guest' : 'Guest Entry'}
+              </span>
+              <h3 className="font-playfair text-xl font-bold text-[#0F172A] mt-0.5">
+                {editingGuest ? 'Edit Family / Guest Details' : 'Add Family / Guest'}
+              </h3>
             </div>
 
-            <form onSubmit={handleCreateGuest} className="space-y-3 text-xs">
+            <form onSubmit={handleSaveGuest} className="space-y-3 text-xs">
               <div className="space-y-1">
                 <label className="font-semibold text-[#0F172A] block">Full Name</label>
                 <input
                   type="text"
-                  placeholder="E.g., Ramesh &amp; Kavita Gupta (Uncle)"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="E.g., Ramesh & Kavita Gupta (Uncle)"
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
                   className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none focus:border-[#b90538]"
                   required
                 />
@@ -286,12 +385,12 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
                 <div className="space-y-1">
                   <label className="font-semibold text-[#0F172A] block">Relation / Group</label>
                   <select
-                    value={newFamilySide}
-                    onChange={(e) => setNewFamilySide(e.target.value as any)}
+                    value={formFamilySide}
+                    onChange={(e) => setFormFamilySide(e.target.value as RoyalGuest['familySide'])}
                     className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none"
                   >
-                    <option value="Bride's Side">Bride's Side</option>
-                    <option value="Groom's Side">Groom's Side</option>
+                    <option value="Bride's Side">Bride&apos;s Side</option>
+                    <option value="Groom's Side">Groom&apos;s Side</option>
                     <option value="Close Family">Close Family</option>
                     <option value="Friends & Colleagues">Friends &amp; Colleagues</option>
                     <option value="Outstation Guests">Outstation Guests</option>
@@ -303,9 +402,9 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
                   <input
                     type="number"
                     min="1"
-                    max="20"
-                    value={newPartySize}
-                    onChange={(e) => setNewPartySize(e.target.value)}
+                    max="30"
+                    value={formPartySize}
+                    onChange={(e) => setFormPartySize(e.target.value)}
                     className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none"
                     required
                   />
@@ -317,8 +416,8 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
                 <input
                   type="text"
                   placeholder="E.g., Hall Room 104 or Staying at Hotel"
-                  value={newSuite}
-                  onChange={(e) => setNewSuite(e.target.value)}
+                  value={formSuite}
+                  onChange={(e) => setFormSuite(e.target.value)}
                   className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none"
                 />
               </div>
@@ -327,8 +426,8 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
                 <div className="space-y-1">
                   <label className="font-semibold text-[#0F172A] block">Food Choice</label>
                   <select
-                    value={newDiet}
-                    onChange={(e) => setNewDiet(e.target.value as any)}
+                    value={formDiet}
+                    onChange={(e) => setFormDiet(e.target.value as RoyalGuest['dietaryPreference'])}
                     className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none"
                   >
                     <option value="Vegetarian">Vegetarian</option>
@@ -341,8 +440,8 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
                 <div className="space-y-1">
                   <label className="font-semibold text-[#0F172A] block">Travel Pickup</label>
                   <select
-                    value={newConcierge}
-                    onChange={(e) => setNewConcierge(e.target.value as any)}
+                    value={formConcierge}
+                    onChange={(e) => setFormConcierge(e.target.value as RoyalGuest['airportConcierge'])}
                     className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none"
                   >
                     <option value="Coming on Own">Coming on Own</option>
@@ -357,8 +456,8 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
                 <input
                   type="text"
                   placeholder="+91 98480 12345"
-                  value={newContact}
-                  onChange={(e) => setNewContact(e.target.value)}
+                  value={formContact}
+                  onChange={(e) => setFormContact(e.target.value)}
                   className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none"
                 />
               </div>
@@ -366,7 +465,7 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
               <div className="flex items-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => setIsModalOpen(false)}
                   className="flex-1 py-2 border border-[#E2E8F0] text-xs font-semibold text-[#0F172A] rounded-xl hover:bg-[#FAF9F6]"
                 >
                   Cancel
@@ -375,14 +474,13 @@ export const GuestRosterView: React.FC<GuestRosterViewProps> = ({
                   type="submit"
                   className="flex-1 py-2 bg-[#b90538] hover:bg-[#92002a] text-white text-xs font-bold rounded-xl shadow-xs"
                 >
-                  Save Guest
+                  {editingGuest ? 'Update Guest' : 'Save Guest'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 };

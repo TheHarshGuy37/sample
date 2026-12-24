@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Vendor, VendorPackage } from '../types';
-import { X, ShieldCheck, Star, MapPin, CheckCircle2, Calendar, Sparkles } from 'lucide-react';
+import { X, ShieldCheck, Star, MapPin, CheckCircle2, Calendar, Sparkles, Heart } from 'lucide-react';
 
 interface VendorDetailModalProps {
   vendor: Vendor | null;
   activeMuhuratDate: string;
+  isShortlisted: boolean;
+  onToggleShortlist: (vendorId: string) => void;
   onClose: () => void;
   onRequestBooking: (vendor: Vendor, selectedPackage?: VendorPackage) => void;
 }
@@ -12,36 +14,60 @@ interface VendorDetailModalProps {
 export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
   vendor,
   activeMuhuratDate,
+  isShortlisted,
+  onToggleShortlist,
   onClose,
   onRequestBooking,
 }) => {
+  const [selectedPkg, setSelectedPkg] = useState<VendorPackage | null>(null);
+
+  useEffect(() => {
+    if (vendor && vendor.packages && vendor.packages.length > 0) {
+      setSelectedPkg(vendor.packages[0]);
+    } else {
+      setSelectedPkg(null);
+    }
+  }, [vendor]);
+
   if (!vendor) return null;
 
-  const [selectedPkg, setSelectedPkg] = useState<VendorPackage | null>(
-    vendor.packages && vendor.packages.length > 0 ? vendor.packages[0] : null
-  );
-
-  const formatINR = (val: number) => {
-    return new Intl.NumberFormat('en-IN', {
+  const formatINR = (val: number) =>
+    new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
       maximumFractionDigits: 0,
     }).format(val);
-  };
 
   const isAvailableOnActiveDate = vendor.availableDates.includes(activeMuhuratDate);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0F172A]/70 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
-      <div 
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#0F172A]/70 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-fadeIn"
+      onClick={onClose}
+    >
+      <div
         className="relative bg-white w-full max-w-4xl rounded-3xl border border-[#E2E8F0] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col my-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        
-        {/* Close Button */}
-        <div className="absolute top-4 right-4 z-20">
+        {/* Top Right Controls */}
+        <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
           <button
+            type="button"
+            onClick={() => onToggleShortlist(vendor.id)}
+            aria-label={isShortlisted ? 'Remove from shortlist' : 'Save to shortlist'}
+            className={`px-3 h-9 rounded-full flex items-center gap-1.5 text-xs font-bold backdrop-blur-xs transition-colors ${
+              isShortlisted
+                ? 'bg-[#b90538] text-white'
+                : 'bg-black/60 hover:bg-black/80 text-white'
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${isShortlisted ? 'fill-white' : ''}`} />
+            <span>{isShortlisted ? 'Saved' : 'Save'}</span>
+          </button>
+          <button
+            type="button"
             onClick={onClose}
+            aria-label="Close details"
             className="w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
           >
             <X className="w-5 h-5" />
@@ -50,7 +76,6 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="overflow-y-auto flex-1">
-          
           {/* Main Photo Showcase */}
           <div className="relative aspect-video sm:aspect-[21/9] w-full overflow-hidden bg-slate-900">
             <img
@@ -58,7 +83,8 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
               alt={vendor.name}
               referrerPolicy="no-referrer"
               onError={(e) => {
-                (e.target as HTMLImageElement).src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="%23FFF1F2"/><text x="50%" y="50%" font-family="sans-serif" font-size="20" font-weight="bold" fill="%23b90538" text-anchor="middle" dominant-baseline="middle">Utsava Wedding Service</text></svg>';
+                (e.target as HTMLImageElement).src =
+                  'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="%23FFF1F2"/><text x="50%" y="50%" font-family="sans-serif" font-size="20" font-weight="bold" fill="%23b90538" text-anchor="middle" dominant-baseline="middle">Utsava Wedding Service</text></svg>';
               }}
               className="w-full h-full object-cover"
             />
@@ -77,7 +103,9 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
               <div className="flex items-center gap-3 text-xs sm:text-sm text-slate-200 mt-2">
                 <div className="flex items-center gap-1.5">
                   <MapPin className="w-4 h-4 text-[#ffb2b7]" />
-                  <span>{vendor.city} {vendor.cityTagline ? `(${vendor.cityTagline})` : ''}</span>
+                  <span>
+                    {vendor.city} {vendor.cityTagline ? `(${vendor.cityTagline})` : ''}
+                  </span>
                 </div>
                 <span>·</span>
                 <div className="flex items-center gap-1 text-[#EAB308]">
@@ -90,13 +118,14 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
           </div>
 
           <div className="p-6 sm:p-8 space-y-6">
-            
             {/* Date Availability Indicator */}
-            <div className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${
-              isAvailableOnActiveDate 
-                ? 'bg-[#ECFDF5] border-[#10B981]/30 text-[#006947]' 
-                : 'bg-[#FFF1F2] border-[#FFE4E6] text-[#b90538]'
-            }`}>
+            <div
+              className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${
+                isAvailableOnActiveDate
+                  ? 'bg-[#ECFDF5] border-[#10B981]/30 text-[#006947]'
+                  : 'bg-[#FFF1F2] border-[#FFE4E6] text-[#b90538]'
+              }`}
+            >
               <div className="flex items-center gap-3">
                 <Calendar className="w-5 h-5 shrink-0" />
                 <div>
@@ -104,7 +133,7 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
                     {isAvailableOnActiveDate ? 'Available on Your Wedding Date' : 'Slot Currently On Hold'}
                   </h4>
                   <p className="text-xs opacity-90 mt-0.5">
-                    {isAvailableOnActiveDate 
+                    {isAvailableOnActiveDate
                       ? `Good news! Confirmed available on your selected date: ${activeMuhuratDate}.`
                       : `This date (${activeMuhuratDate}) has pending inquiries. You can still message to check.`}
                   </p>
@@ -115,12 +144,10 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
               </span>
             </div>
 
-            {/* About / Description */}
+            {/* About */}
             <div className="space-y-2">
               <h3 className="font-playfair text-lg font-bold text-[#0F172A]">About This Service</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                {vendor.description}
-              </p>
+              <p className="text-sm text-slate-600 leading-relaxed">{vendor.description}</p>
             </div>
 
             {/* Key Features */}
@@ -188,19 +215,18 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
               </div>
             )}
 
-            {/* Simple Buyer Protection */}
+            {/* Buyer Protection */}
             <div className="p-4 bg-[#FAF9F6] border border-[#E2E8F0] rounded-2xl flex items-center gap-3 text-xs text-slate-600">
               <ShieldCheck className="w-6 h-6 text-[#10B981] shrink-0" />
               <div>
-                <strong className="text-[#0F172A] block">Utsava 100% Verified Booking Guarantee</strong>
-                <span>Direct prices with no hidden charges. Your advance deposit is protected and refunded if the vendor cancels.</span>
+                <strong className="text-[#0F172A] block">Utsava Verified Booking Guarantee</strong>
+                <span>Clear direct prices with no hidden fees. Track your advance payment straight in your Budget Planner.</span>
               </div>
             </div>
-
           </div>
         </div>
 
-        {/* Bottom Booking Action Tray */}
+        {/* Bottom Action Tray */}
         <div className="p-4 sm:p-5 border-t border-[#E2E8F0] bg-[#FFFFFF] flex flex-col sm:flex-row items-center justify-between gap-4">
           <div>
             <span className="text-xs text-slate-500 uppercase tracking-wider block font-semibold">Total Price</span>
@@ -229,7 +255,6 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
             </button>
           </div>
         </div>
-
       </div>
     </div>
   );

@@ -47,7 +47,14 @@ service cloud.firestore {
         allow get: if isOwner(userId);
         allow create, update: if isOwner(userId)
           && incoming().activeMuhuratDate is string
-          && incoming().activeMuhuratDate.size() <= 32;
+          && incoming().activeMuhuratDate.size() <= 32
+          && (!('totalBudget' in incoming()) || (incoming().totalBudget is number && incoming().totalBudget >= 500000 && incoming().totalBudget <= 50000000))
+          && (!('shortlistedVendorIds' in incoming()) || (incoming().shortlistedVendorIds is list && incoming().shortlistedVendorIds.size() <= 100))
+          && (!('brideName' in incoming()) || (incoming().brideName is string && incoming().brideName.size() <= 128))
+          && (!('groomName' in incoming()) || (incoming().groomName is string && incoming().groomName.size() <= 128))
+          && (!('venueName' in incoming()) || (incoming().venueName is string && incoming().venueName.size() <= 256))
+          && (!('seeded' in incoming()) || incoming().seeded is bool)
+          && (!('updatedAt' in incoming()) || (incoming().updatedAt is string && incoming().updatedAt.size() <= 64));
         allow delete: if false;
       }
 

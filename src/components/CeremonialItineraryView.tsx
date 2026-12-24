@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
 import { CeremonialEvent } from '../types';
-import { Clock, MapPin, Shirt, CheckSquare, Square, Plus, CheckCircle2 } from 'lucide-react';
+import { Clock, MapPin, Shirt, CheckSquare, Square, Plus, CheckCircle2, Trash2 } from 'lucide-react';
 
 interface CeremonialItineraryViewProps {
   events: CeremonialEvent[];
   onToggleChecklistItem: (eventId: string, checklistId: string) => void;
   onAddChecklistItem: (eventId: string, task: string) => void;
+  onDeleteChecklistItem: (eventId: string, checklistId: string) => void;
 }
 
 export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = ({
   events,
   onToggleChecklistItem,
   onAddChecklistItem,
+  onDeleteChecklistItem,
 }) => {
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
   const [newTaskInput, setNewTaskInput] = useState('');
@@ -33,7 +35,6 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#E2E8F0]">
         <div>
@@ -41,7 +42,7 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
             Wedding Schedule &amp; Checklist
           </h1>
           <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-            Keep track of timings, hall locations, dress codes, and puja tasks for Mehendi, Haldi, Wedding ceremony, and Reception.
+            Keep track of timings, hall locations, dress codes, and tasks for Mehendi, Haldi, Wedding ceremony, and Reception.
           </p>
         </div>
 
@@ -63,9 +64,8 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
         </div>
       </div>
 
-      {/* Main Grid: Left events list (7 cols) + Right tasks & dress code (5 cols) */}
+      {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        
         {/* Left Column */}
         <div className="lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between">
@@ -97,7 +97,9 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FFF1F2] text-[#b90538] border border-[#FFE4E6]">
                         {evt.tag}
                       </span>
-                      <span className="text-xs font-semibold text-slate-700">{evt.day} · {evt.date}</span>
+                      <span className="text-xs font-semibold text-slate-700">
+                        {evt.day} · {evt.date}
+                      </span>
                     </div>
 
                     {evt.muhuratTiming && (
@@ -128,10 +130,13 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
                     </div>
                   </div>
 
-                  {/* Checklist progress */}
                   <div className="mt-3 pt-3 border-t border-[#F1F5F9] flex items-center justify-between text-xs text-slate-500">
                     <span>
-                      Checklist Tasks: <strong className="text-[#0F172A] tabular-nums font-bold">{completedCount}/{totalCount}</strong> done
+                      Checklist Tasks:{' '}
+                      <strong className="text-[#0F172A] tabular-nums font-bold">
+                        {completedCount}/{totalCount}
+                      </strong>{' '}
+                      done
                     </span>
                     <span className="font-semibold text-[#006947] tabular-nums">{progressPct}% Ready</span>
                   </div>
@@ -141,10 +146,9 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
           </div>
         </div>
 
-        {/* Right Column: Active Event Checklist & Dress Code */}
+        {/* Right Column: Active Event Checklist */}
         {selectedEvent && (
-          <div className="lg:col-span-5 bg-white rounded-3xl border border-[#E2E8F0] p-6 shadow-sm space-y-5 sticky top-28">
-            
+          <div className="lg:col-span-5 bg-white rounded-3xl border border-[#E2E8F0] p-6 shadow-sm space-y-5 lg:sticky lg:top-28">
             <div className="pb-3 border-b border-[#F1F5F9]">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#b90538]">
@@ -157,18 +161,18 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
               <h3 className="font-playfair text-xl font-bold text-[#0F172A]">
                 {selectedEvent.title}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">{selectedEvent.day} · {selectedEvent.timeRange}</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {selectedEvent.day} · {selectedEvent.timeRange}
+              </p>
             </div>
 
-            {/* Dress code & color advice */}
+            {/* Dress code */}
             <div className="p-3.5 bg-[#FAF9F6] rounded-2xl border border-[#E2E8F0] space-y-1 text-xs">
               <div className="flex items-center gap-1.5 font-bold text-[#0F172A]">
                 <Shirt className="w-4 h-4 text-[#b90538]" />
                 <span>Suggested Dress Code</span>
               </div>
-              <p className="font-semibold text-[#b90538]">
-                {selectedEvent.dressCode}
-              </p>
+              <p className="font-semibold text-[#b90538]">{selectedEvent.dressCode}</p>
               <p className="text-slate-500 text-[11px]">
                 Matching colors: {selectedEvent.dressCodeColors}
               </p>
@@ -198,30 +202,57 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
                   <CheckSquare className="w-4 h-4 text-[#10B981]" />
                   <span>Tasks to do:</span>
                 </h4>
-                <span className="text-[11px] text-slate-500">Click box to check off</span>
+                <span className="text-[11px] text-slate-500">Click to check off</span>
               </div>
 
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {selectedEvent.checklist.map((item) => (
-                  <div
-                    key={item.id}
-                    onClick={() => onToggleChecklistItem(selectedEvent.id, item.id)}
-                    className={`p-2.5 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-all ${
-                      item.completed
-                        ? 'bg-[#ECFDF5]/50 border-emerald-200 text-slate-500 line-through'
-                        : 'bg-white border-[#E2E8F0] text-[#0F172A] hover:border-[#b90538]'
-                    }`}
-                  >
-                    <div className="mt-0.5 shrink-0">
-                      {item.completed ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
-                      ) : (
-                        <Square className="w-4 h-4 text-slate-400" />
-                      )}
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {selectedEvent.checklist.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-[#E2E8F0] rounded-xl">
+                    No tasks yet. Add your first task below.
+                  </p>
+                ) : (
+                  selectedEvent.checklist.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-2.5 rounded-xl border flex items-start justify-between gap-2 transition-all ${
+                        item.completed
+                          ? 'bg-[#ECFDF5]/50 border-emerald-200 text-slate-500'
+                          : 'bg-white border-[#E2E8F0] text-[#0F172A] hover:border-[#b90538]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onToggleChecklistItem(selectedEvent.id, item.id)}
+                        className="flex items-start gap-2.5 flex-1 text-left"
+                      >
+                        <div className="mt-0.5 shrink-0">
+                          {item.completed ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
+                          ) : (
+                            <Square className="w-4 h-4 text-slate-400" />
+                          )}
+                        </div>
+                        <span
+                          className={`text-xs font-medium leading-snug ${
+                            item.completed ? 'line-through' : ''
+                          }`}
+                        >
+                          {item.task}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onDeleteChecklistItem(selectedEvent.id, item.id)}
+                        title="Delete task"
+                        aria-label={`Delete task ${item.task}`}
+                        className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50 transition-colors shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <span className="text-xs font-medium leading-snug">{item.task}</span>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
 
               {/* Add custom task */}
@@ -242,12 +273,9 @@ export const CeremonialItineraryView: React.FC<CeremonialItineraryViewProps> = (
                 </button>
               </form>
             </div>
-
           </div>
         )}
-
       </div>
-
     </div>
   );
 };
